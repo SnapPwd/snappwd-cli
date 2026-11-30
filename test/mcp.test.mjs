@@ -294,3 +294,88 @@ test('CLI put/peek/get still work through the shared code', async () => {
 
   assertNeverSent(plaintext, keyOf(url));
 });
+
+const putText = async (text) => {
+  const run = promisify(execFile);
+  const put = await run(process.execPath, [CLI, 'put', text, '--api-url', apiUrl]);
+  return put.stdout.match(/URL: (\S+)/)[1];
+};
+const idOf = (url) => new URL(url).pathname.split('/').pop();
+
+test('CLI get --dotenv writes the secret without printing it', async () => {
+  const run = promisify(execFile);
+  const dir = fs.mkdtempSync(path.join(tmp, 'cli-env-'));
+  const envFile = path.join(dir, '.env');
+  fs.writeFileSync(envFile, '# app config\nexport API_TOKEN=old\nOTHER=keep', { mode: 0o640 });
+
+  const token = `tok_${randomBytes(8).toString('hex')}`;
+  const url = await putText(token);
+  const get = await run(process.execPath, [CLI, 'get', url, '--dotenv', envFile, '--var', 'API_TOKEN', '--api-url', apiUrl]);
+  assert.ok(!get.stdout.includes(token) && !get.stderr.includes(token), 'the value must not be printed');
+  assert.match(get.stdout, /Updated API_TOKEN in /);
+  assert.equal(fs.readFileSync(envFile, 'utf8'), `# app config\nexport API_TOKEN=${token}\nOTHER=keep`);
+  assert.equal(fs.statSync(envFile).mode & 0o777, 0o640, 'the file mode is kept');
+  assert.ok(!store.has(idOf(url)));
+
+  const url2 = await putText("it's a \"tricky\" value\nwith two lines");
+  const added = await run(process.execPath, [CLI, 'get', url2, '--dotenv', envFile, '--var', 'NOTE', '--api-url', apiUrl]);
+  assert.match(added.stdout, /Added NOTE in /);
+  assert.equal(
+    fs.readFileSync(envFile, 'utf8'),
+    `# app config\nexport API_TOKEN=${token}\nOTHER=keep\nNOTE="it's a \\"tricky\\" value\\nwith two lines"\n`
+  );
+  assert.deepEqual(fs.readdirSync(dir), ['.env'], 'no temp file is left behind');
+});
+
+test('CLI get --dotenv creates a private file and quotes shell characters', async () => {
+  const run = promisify(execFile);
+  const envFile = path.join(fs.mkdtempSync(path.join(tmp, 'cli-env-new-')), 'service.env');
+  const url = await putText('p@ss word$1');
+  await run(process.execPath, [CLI, 'get', url, '--dotenv', envFile, '--var', 'DB_PASSWORD', '--api-url', apiUrl]);
+  assert.equal(fs.readFileSync(envFile, 'utf8'), "DB_PASSWORD='p@ss word$1'\n");
+  assert.equal(fs.statSync(envFile).mode & 0o777, 0o600);
+});
+
+test('CLI get --dotenv refuses bad input before burning the secret', async () => {
+  const run = promisify(execFile);
+  const url = await putText('keep-me');
+  const dir = fs.mkdtempSync(path.join(tmp, 'cli-env-bad-'));
+  const attempts = [
+    [['--dotenv', path.join(dir, '.env')], /must be used together/],
+    [['--dotenv', path.join(dir, '.env'), '--var', '1BAD'], /Invalid variable name/],
+    [['--dotenv', path.join(dir, 'missing', '.env'), '--var', 'OK'], /Cannot write to/],
+    [['--dotenv', dir, '--var', 'OK'], /not a regular file/],
+  ];
+  for (const [args, message] of attempts) {
+    await assert.rejects(run(process.execPath, [CLI, 'get', url, ...args, '--api-url', apiUrl]), (error) => {
+      assert.match(error.stderr, message);
+      assert.match(error.stderr, /not opened/);
+      return true;
+    });
+  }
+  const fileUrl = await createFile('not-text.env', 'X=1');
+  await assert.rejects(
+    run(process.execPath, [CLI, 'get', fileUrl, '--dotenv', path.join(dir, '.env'), '--var', 'OK', '--api-url', apiUrl]),
+    /only works with text secrets/
+  );
+  assert.ok(store.has(idOf(url)) && store.has(idOf(fileUrl)), 'neither secret may be burned');
+});
+
+test('get_secret with env_file writes the secret and keeps it out of the result', async () => {
+  const token = `mcp_${randomBytes(8).toString('hex')}`;
+  const created = await call('create_secret', { text: token });
+  const envFile = path.join(fs.mkdtempSync(path.join(tmp, 'mcp-env-')), '.env');
+
+  const missingKey = await call('get_secret', { url: created.data.url, env_file: envFile });
+  assert.equal(missingKey.isError, true);
+  assert.match(missingKey.text, /together/);
+  assert.equal((await call('peek_secret', { url: created.data.url })).isError, false, 'the secret must survive');
+
+  const opened = await call('get_secret', { url: created.data.url, env_file: envFile, env_key: 'API_TOKEN' });
+  assert.equal(opened.isError, false, opened.text);
+  assert.ok(!opened.text.includes(token), 'the plaintext must not enter the agent context');
+  assert.equal(opened.data.written_to, envFile);
+  assert.equal(opened.data.action, 'added');
+  assert.equal(fs.readFileSync(envFile, 'utf8'), `API_TOKEN=${token}\n`);
+  assertNeverSent(token, keyOf(created.data.url));
+});

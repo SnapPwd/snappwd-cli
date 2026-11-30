@@ -17,6 +17,7 @@ import {
   retrieveSecret,
   safeFilename,
 } from './secrets';
+import { assertEnvFileWritable, assertEnvKey, writeEnvVar } from './envfile';
 
 // Local stdio MCP server. It runs the same code paths as `put`, `put-file`,
 // `peek` and `get`: secrets are encrypted and decrypted in this process, and
@@ -89,7 +90,9 @@ export function createMcpServer(apiUrl: string): McpServer {
         'server; the SnapPwd API only stores ciphertext and never receives the key. Use create_secret or ' +
         'create_file_secret instead of pasting credentials into chat, email or tickets. Use peek_secret to ' +
         'check a link without consuming it. Only call get_secret when the user asks to open a link: it ' +
-        'burns the secret and puts its plaintext into your context.',
+        'burns the secret and, by default, puts its plaintext into your context. When the user sends you a ' +
+        'link to a credential to put in a config, call get_secret with env_file and env_key so the value is ' +
+        'written to disk without you ever seeing it.',
     }
   );
 
@@ -177,7 +180,9 @@ export function createMcpServer(apiUrl: string): McpServer {
       description:
         'Retrieve and decrypt a SnapPwd link. This BURNS the secret: the server deletes it as it returns it, ' +
         'so the link stops working for everyone, including the intended recipient. For a text secret the ' +
-        'decrypted plaintext is returned and enters your context. For a file, the decrypted file is saved ' +
+        'decrypted plaintext is returned and enters your context, unless you pass env_file and env_key: then ' +
+        'it is written to that dotenv file and only the path is returned. Prefer that when the user gives you ' +
+        'a link to a credential to install (API token, password). For a file, the decrypted file is saved ' +
         'to disk (output_path, or its original filename in the working directory) and only its path is ' +
         'returned. Use peek_secret to check a link without burning it.',
       inputSchema: {
@@ -187,17 +192,54 @@ export function createMcpServer(apiUrl: string): McpServer {
           .min(1)
           .optional()
           .describe('File links only: where to save the decrypted file. Must not exist yet. Prefer an absolute path.'),
+        env_file: z
+          .string()
+          .min(1)
+          .optional()
+          .describe(
+            'Text links only: write the secret into this dotenv file as env_key=value instead of returning it, ' +
+              'so the plaintext never enters your context. Created if missing; an existing env_key line is ' +
+              'replaced. Prefer an absolute path. Requires env_key.'
+          ),
+        env_key: z
+          .string()
+          .regex(/^[A-Za-z_][A-Za-z0-9_]*$/)
+          .optional()
+          .describe('Variable name to set in env_file, e.g. API_TOKEN. Requires env_file.'),
       },
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
     },
-    async ({ url, output_path }) => {
+    async ({ url, output_path, env_file, env_key }) => {
       try {
         // Everything that can be checked is checked before the secret is burned.
-        if (parseSecretUrl(url).isFile) {
+        const isFile = parseSecretUrl(url).isFile;
+        const toEnv = Boolean(env_file || env_key);
+        if (toEnv) {
+          if (!env_file || !env_key) {
+            throw new Error('env_file and env_key must be passed together. The secret was not opened.');
+          }
+          if (isFile) {
+            throw new Error('env_file only works with text links; use output_path for a file link. The secret was not opened.');
+          }
+          assertEnvKey(env_key);
+          assertEnvFileWritable(env_file);
+        } else if (isFile) {
           assertWritableTarget(output_path);
         }
 
         const secret = await retrieveSecret(apiUrl, url);
+
+        if (toEnv && env_file && env_key && secret.kind === 'text') {
+          const result = writeEnvVar(env_file, env_key, secret.text);
+          return json({
+            id: secret.id,
+            type: 'text',
+            env_key,
+            written_to: result.fallbackPath ?? result.path,
+            action: result.fallbackPath ? 'saved_to_fallback' : result.replaced ? 'replaced' : 'added',
+            ...(result.note ? { note: result.note } : {}),
+          });
+        }
 
         if (secret.kind === 'text') {
           return json({ id: secret.id, type: 'text', secret: secret.text });

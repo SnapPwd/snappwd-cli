@@ -48,7 +48,7 @@ This installs the `snappwd` command. Every example below also works without inst
 | `snappwd put <text>` | Encrypt and share a text secret |
 | `snappwd put-file <filePath>` | Encrypt and share a file |
 | `snappwd peek <url>` | Show a secret's metadata without consuming it |
-| `snappwd get <url>` | Retrieve and decrypt a secret or file (consumes it) |
+| `snappwd get <url>` | Retrieve and decrypt a secret or file (consumes it). Add `--dotenv <file> --var <NAME>` to write a text secret into a `.env` file without printing it |
 | `snappwd mcp` | Run a local MCP server for AI agents (see [Use with AI Agents](#use-with-ai-agents-mcp)) |
 
 Run `snappwd --help` or `snappwd <command> --help` for the built-in reference.
@@ -136,6 +136,32 @@ snappwd get "https://snappwd.io/g/spf-...#..." -o ./restored.env
 
 Quote the URL so your shell keeps the `#...` part, which carries the decryption key.
 
+### Write a Secret Into a `.env` File
+
+To install a credential without it appearing on screen, in shell history or in an AI agent's context, write it straight into a dotenv file:
+
+```bash
+snappwd get "https://snappwd.io/g/sps-...#..." --dotenv /srv/app/.env --var API_TOKEN
+```
+
+```
+Added API_TOKEN in /srv/app/.env
+```
+
+- The value is never printed. Only the variable name and the file path are.
+- An existing `API_TOKEN=` (or `export API_TOKEN=`) line is replaced; otherwise a line is appended. Other lines are left as they are.
+- A missing file is created with mode `600`. An existing file keeps its mode.
+- The value is written bare when it is plain, in single quotes when it contains spaces or shell characters, and in double quotes with `\n` escapes when it contains a single quote or a newline.
+- The variable name and the target are checked before the secret is opened, so a typo does not burn the link. If the write still fails after the secret is opened, it is saved to a private temp file instead, the path is printed, and the command exits with status 1.
+
+`--dotenv` works for text secrets only. For a file link, use `--output`.
+
+#### Hand a credential to an AI agent
+
+When an agent asks you for an API token, don't paste the token into the chat. Create a link instead, in the [web app](https://snappwd.io) or with `snappwd put`, and give the agent the link and this command. The agent runs the command, and the token goes from the link into the file without passing through the agent's context. The link only works once, so it is useless after the agent has opened it. If the agent's `get` fails with a 404, someone opened the link first: revoke the token and send a new one.
+
+This keeps the value out of the conversation, not out of the machine. An agent that later reads the `.env` file, or prints its environment, will see the token.
+
 ## Use with AI Agents (MCP)
 
 `snappwd mcp` runs a local [Model Context Protocol](https://modelcontextprotocol.io) server over stdio, so Claude Code, Claude Desktop, Cursor, Codex and other MCP clients can create and open one-time links directly.
@@ -164,7 +190,7 @@ claude mcp add snappwd -- npx -y @snappwd/cli mcp
 | `create_secret` | Encrypt `text` and return a one-time link. Optional `expiration_seconds` (default 3600, 60 to 2592000) |
 | `create_file_secret` | Encrypt the file at `path` and return a one-time link. Optional `expiration_seconds` (default 86400) |
 | `peek_secret` | Show a link's creation time and time left without consuming it |
-| `get_secret` | Open a link. This burns the secret, and for text the plaintext enters the agent's context. Files are saved to disk (`output_path`, or the original filename in the working directory) |
+| `get_secret` | Open a link. This burns the secret, and for text the plaintext enters the agent's context, unless `env_file` and `env_key` are passed: then it is written to that dotenv file as `env_key=value` and only the path is returned. Files are saved to disk (`output_path`, or the original filename in the working directory) |
 
 Zero-knowledge holds here too: the MCP server is the same local process as the CLI. It encrypts and decrypts on your machine, the API only receives ciphertext, and the key stays in the link's `#` fragment. There is no hosted MCP endpoint.
 
