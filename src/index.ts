@@ -10,9 +10,11 @@ import {
   createTextSecret,
   createFileSecret,
   peekSecret,
+  parseSecretUrl,
   retrieveSecret,
   safeFilename,
 } from './secrets';
+import { assertEnvFileWritable, assertEnvKey, writeEnvVar } from './envfile';
 
 const program = new Command();
 
@@ -126,11 +128,39 @@ program
   .command('get <url>')
   .description('Retrieve and decrypt a secret from a URL')
   .option('-o, --output <path>', 'Output path for file (defaults to original filename)')
+  .option('--dotenv <path>', 'Text secrets: write KEY=value into this dotenv file instead of printing it (needs --var)')
+  .option('--var <name>', 'Variable name to set in --dotenv; an existing line is replaced')
   .action(async (urlStr, options) => {
     try {
       const apiUrl = program.opts().apiUrl;
+      const toEnv = Boolean(options.dotenv || options.var);
+
+      // Everything that can be checked is checked before the secret is burned.
+      if (toEnv) {
+        if (!options.dotenv || !options.var) {
+          throw new Error('--dotenv and --var must be used together. The secret was not opened.');
+        }
+        if (parseSecretUrl(urlStr).isFile) {
+          throw new Error('--dotenv only works with text secrets; use --output for a file link. The secret was not opened.');
+        }
+        assertEnvKey(options.var);
+        assertEnvFileWritable(options.dotenv);
+      }
 
       const secret = await retrieveSecret(apiUrl, urlStr);
+
+      if (toEnv && secret.kind === 'text') {
+        // Never print the value: the caller may be an agent whose output is logged.
+        const result = writeEnvVar(options.dotenv, options.var, secret.text);
+        if (result.fallbackPath) {
+          console.error(`Warning: ${result.note}`);
+          console.log(`Wrote ${options.var} to ${result.fallbackPath}`);
+          process.exitCode = 1; // the requested file was not updated
+        } else {
+          console.log(`${result.replaced ? 'Updated' : 'Added'} ${options.var} in ${result.path}`);
+        }
+        return;
+      }
 
       if (secret.kind === 'file') {
         let outputPath: string = options.output;
