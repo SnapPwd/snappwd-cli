@@ -279,6 +279,14 @@ test('server.json versions match package.json', () => {
   assert.deepEqual(server.packages.map((p) => [p.identifier, p.version]), [[pkg.name, pkg.version]]);
 });
 
+test('gemini-extension.json pins the package version', () => {
+  const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+  const ext = JSON.parse(fs.readFileSync('gemini-extension.json', 'utf8'));
+  assert.equal(ext.version, pkg.version);
+  assert.deepEqual(ext.mcpServers.snappwd, { command: 'npx', args: ['-y', `${pkg.name}@${pkg.version}`, 'mcp'] });
+  assert.ok(fs.existsSync(ext.contextFileName));
+});
+
 test('CLI put/peek/get still work through the shared code', async () => {
   const run = promisify(execFile);
   const plaintext = `cli-${randomBytes(6).toString('hex')}`;
