@@ -1,0 +1,12 @@
+{
+  "name": "snappwd",
+  "version": "1.5.1",
+  "description": "Share passwords, API keys and files as one-time, expiring links, encrypted locally before upload.",
+  "mcpServers": {
+    "snappwd": {
+      "command": "npx",
+      "args": ["-y", "@snappwd/cli@1.5.1", "mcp"]
+    }
+  },
+  "contextFileName": "GEMINI.md"
+}

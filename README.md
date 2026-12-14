@@ -172,6 +172,14 @@ This keeps the value out of the conversation, not out of the machine. An agent t
 claude mcp add snappwd -- npx -y @snappwd/cli mcp
 ```
 
+**Gemini CLI:**
+
+```bash
+gemini extensions install https://github.com/SnapPwd/snappwd-cli
+```
+
+This installs the extension in this repository (`gemini-extension.json`): the MCP server, pinned to the matching `@snappwd/cli` version, and a `GEMINI.md` context file that tells the model when to use it.
+
 **Claude Desktop, Cursor and other clients** (`claude_desktop_config.json`, `.cursor/mcp.json`, ...):
 
 ```json
