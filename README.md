@@ -180,6 +180,8 @@ gemini extensions install https://github.com/SnapPwd/snappwd-cli
 
 This installs the extension in this repository (`gemini-extension.json`): the MCP server, pinned to the matching `@snappwd/cli` version, and a `GEMINI.md` context file that tells the model when to use it.
 
+It also adds a `snappwd` agent skill and two slash commands: `/snappwd:share` creates a one-time link for a secret or file, and `/snappwd:get` opens a link (optionally straight into a `.env` file).
+
 **Claude Desktop, Cursor and other clients** (`claude_desktop_config.json`, `.cursor/mcp.json`, ...):
 
 ```json
