@@ -1,0 +1,24 @@
+# /snappwd:share [secret text or file path]
+# Creates a one-time SnapPwd link through the bundled snappwd MCP server.
+# Security: no !{...} shell injection and no @{...} file injection. The secret
+# goes only to the MCP tools, never to a shell command or a command-line argument.
+description = "Share a secret or a file as a one-time, expiring SnapPwd link"
+prompt = """
+Create a one-time SnapPwd link for the user with the `snappwd` MCP server's tools.
+
+The user's input is between the markers below. It may be empty.
+<snappwd-input>
+{{args}}
+</snappwd-input>
+
+Follow these steps:
+
+1. If the input is empty, ask the user whether they want to share a text value or a file, and wait for their answer. If they choose a file, ask for its path. If they choose text, suggest that a value already stored in a file is better shared as that file, so it does not pass through the conversation.
+2. If the input is the path of an existing file, or the user asked to share a file, call `create_file_secret` with the file's absolute path. Do not read the file.
+3. Otherwise treat the input as the secret text and call `create_secret` with it as `text`.
+4. If the user asked for a lifetime (for example "expires in 10 minutes"), pass it as `expiration_seconds` (60 to 2592000) and leave that phrase out of the secret. Otherwise use the tool's default: 1 hour for text, 24 hours for files.
+5. Reply with only the link and when it expires. Never repeat the secret value or the file contents.
+6. Do not call `peek_secret` or `get_secret` on the new link: opening it would burn it. Do not send the link anywhere; the user decides who receives it.
+
+Never pass the secret to a shell command or as a command-line argument, including `snappwd put`. If the snappwd MCP tools are not available, tell the user to share it at https://snappwd.io or to run `snappwd put` in their own terminal.
+"""

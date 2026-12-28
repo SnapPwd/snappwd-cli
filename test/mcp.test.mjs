@@ -287,6 +287,22 @@ test('gemini-extension.json pins the package version', () => {
   assert.ok(fs.existsSync(ext.contextFileName));
 });
 
+test('Gemini extension skill and commands keep secrets away from the shell', () => {
+  const skill = fs.readFileSync('skills/snappwd/SKILL.md', 'utf8');
+  assert.match(skill, /^---\nname: snappwd\ndescription: \S.*\n---\n/);
+
+  for (const name of ['share', 'get']) {
+    const toml = fs.readFileSync(`commands/snappwd/${name}.toml`, 'utf8');
+    assert.match(toml, /^description = ".+"$/m, `${name}.toml needs a description`);
+    const prompt = toml.match(/^prompt = """\n([\s\S]*?)\n"""\s*$/m);
+    assert.ok(prompt, `${name}.toml needs a """ prompt`);
+    assert.ok(prompt[1].includes('{{args}}'), `${name}.toml should place {{args}} explicitly`);
+    // `!{...}` runs a shell command and `@{...}` reads a file: a secret passed
+    // through either would reach shell history, the process list or the model.
+    assert.ok(!/[!@]\{/.test(prompt[1]), `${name}.toml must not use !{...} or @{...}`);
+  }
+});
+
 test('CLI put/peek/get still work through the shared code', async () => {
   const run = promisify(execFile);
   const plaintext = `cli-${randomBytes(6).toString('hex')}`;

@@ -1,0 +1,25 @@
+# /snappwd:get <snappwd link> [into <dotenv file> as <VAR>]
+# Opens (burns) a SnapPwd link through the bundled snappwd MCP server.
+# Security: no !{...} shell injection and no @{...} file injection. The link is
+# passed only to the MCP tools, never to a shell command.
+description = "Open a SnapPwd link (this burns it), optionally into a .env file"
+prompt = """
+Open a SnapPwd link for the user with the `snappwd` MCP server's `get_secret` tool.
+
+The user's input is between the markers below. It may be empty.
+<snappwd-input>
+{{args}}
+</snappwd-input>
+
+Follow these steps:
+
+1. If the input contains no SnapPwd link (for example `https://snappwd.io/g/...#...`), ask the user for one and wait. Remind them to include the part after `#`, which carries the key.
+2. Opening the link burns it: it cannot be opened again by anyone. If the user only wants to know whether it is still valid, call `peek_secret` instead and stop.
+3. If the user wants the value in a dotenv file (for example "into ./.env as API_TOKEN"), call `get_secret` with `url`, `env_file` and `env_key`. Only the path comes back. Do not read the file or print the variable afterwards.
+4. For a file link, call `get_secret` with `url`, and with `output_path` if the user gave one. Report where the file was saved; do not read it.
+5. Otherwise call `get_secret` with `url` and show the user the text.
+6. After a successful call, tell the user the link is now burned and cannot be opened again.
+7. If the call fails because the secret was not found, the link was already opened or has expired. Tell the user, and suggest revoking the credential if they did not open it themselves.
+
+Never pass the link to a shell command. If the snappwd MCP tools are not available, tell the user to open the link in a browser or to run `snappwd get` in their own terminal.
+"""
